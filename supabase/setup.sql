@@ -61,8 +61,11 @@ create table if not exists public.messages (
   project_id uuid not null references public.projects(id) on delete cascade,
   sender_id uuid not null references auth.users(id) on delete cascade,
   content text not null,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  updated_at timestamptz
 );
+
+alter table public.messages add column if not exists updated_at timestamptz;
 
 create table if not exists public.notifications (
   id uuid primary key default gen_random_uuid(),
@@ -172,9 +175,11 @@ using (public.is_project_member(id));
 create policy "Project creators can insert projects"
 on public.projects for insert to authenticated with check (created_by = auth.uid());
 
+drop policy if exists "Project admins can update projects" on public.projects;
 create policy "Project admins can update projects"
 on public.projects for update to authenticated
-using (public.is_project_manager(id));
+using (public.is_project_manager(id))
+with check (public.is_project_manager(id));
 
 create policy "Project admins and managers can delete projects"
 on public.projects for delete to authenticated
@@ -242,6 +247,10 @@ insert into storage.buckets (id, name, public)
 values ('project-files', 'project-files', false)
 on conflict (id) do update set public = excluded.public;
 
+insert into storage.buckets (id, name, public)
+values ('avatars', 'avatars', true)
+on conflict (id) do update set public = excluded.public;
+
 create policy "Project members can read project files"
 on storage.objects for select to authenticated
 using (
@@ -261,6 +270,39 @@ on storage.objects for delete to authenticated
 using (
   bucket_id = 'project-files'
   and public.is_project_member(((storage.foldername(name))[1])::uuid)
+);
+
+drop policy if exists "Users can read avatars" on storage.objects;
+create policy "Users can read avatars"
+on storage.objects for select
+using (bucket_id = 'avatars');
+
+drop policy if exists "Users can upload own avatar" on storage.objects;
+create policy "Users can upload own avatar"
+on storage.objects for insert to authenticated
+with check (
+  bucket_id = 'avatars'
+  and (storage.foldername(name))[1] = auth.uid()::text
+);
+
+drop policy if exists "Users can update own avatar" on storage.objects;
+create policy "Users can update own avatar"
+on storage.objects for update to authenticated
+using (
+  bucket_id = 'avatars'
+  and (storage.foldername(name))[1] = auth.uid()::text
+)
+with check (
+  bucket_id = 'avatars'
+  and (storage.foldername(name))[1] = auth.uid()::text
+);
+
+drop policy if exists "Users can delete own avatar" on storage.objects;
+create policy "Users can delete own avatar"
+on storage.objects for delete to authenticated
+using (
+  bucket_id = 'avatars'
+  and (storage.foldername(name))[1] = auth.uid()::text
 );
 
 do $$
@@ -293,6 +335,17 @@ with check (
   sender_id = auth.uid()
   and public.is_project_member(project_id)
 );
+
+drop policy if exists "Users can edit own messages" on public.messages;
+create policy "Users can edit own messages"
+on public.messages for update to authenticated
+using (sender_id = auth.uid())
+with check (sender_id = auth.uid());
+
+drop policy if exists "Users can delete own messages" on public.messages;
+create policy "Users can delete own messages"
+on public.messages for delete to authenticated
+using (sender_id = auth.uid());
 
 drop policy if exists "Users can read own notifications" on public.notifications;
 create policy "Users can read own notifications"

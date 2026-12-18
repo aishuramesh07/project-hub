@@ -481,6 +481,7 @@ function ProjectsPage({ session }) {
   const [currentRole, setCurrentRole] = useState('Member')
   const [error, setError] = useState('')
   const [uploading, setUploading] = useState(false)
+  const [savingProject, setSavingProject] = useState(false)
 
   useEffect(() => {
     if (!showCreate && !showEdit && !showDelete) return undefined
@@ -605,38 +606,96 @@ function ProjectsPage({ session }) {
 
   const updateProject = async (event) => {
     event.preventDefault()
+    console.log('Edit Project submit triggered', {
+      projectId: selected?.id,
+      editForm,
+      authUserId: session?.user?.id,
+      currentRole,
+    })
+
+    if (!selected?.id) {
+      const message = 'Cannot update project: no project ID is selected.'
+      console.error(message)
+      setError(message)
+      return
+    }
+
+    if (!editForm.title.trim()) {
+      const message = 'Project title is required.'
+      console.error(message)
+      setError(message)
+      return
+    }
+
     setError('')
-    const { data, error: updateError } = await supabase
-      .from('projects')
-      .update({
-        title: editForm.title,
-        description: editForm.description,
+    setSavingProject(true)
+
+    try {
+      const { data: authData, error: authError } = await supabase.auth.getUser()
+      if (authError || !authData.user) {
+        console.error('Edit Project authentication error:', authError)
+        throw authError || new Error('You must be signed in to update a project.')
+      }
+
+      const payload = {
+        title: editForm.title.trim(),
+        description: editForm.description.trim(),
         start_date: editForm.start_date || null,
         status: editForm.status,
         due_date: editForm.due_date || null,
-        progress: Number(editForm.progress) || 0,
-      })
-      .eq('id', selected.id)
-      .select('*')
-      .single()
+        progress: Math.min(100, Math.max(0, Number(editForm.progress) || 0)),
+      }
+      console.log('Updating project:', selected.id, payload)
 
-    if (updateError) {
-      setError(updateError.message)
-      return
+      const { data, error: updateError } = await supabase
+        .from('projects')
+        .update(payload)
+        .eq('id', selected.id)
+        .select('*')
+        .single()
+
+      if (updateError) {
+        console.error('Supabase project update failed:', updateError)
+        throw updateError
+      }
+
+      console.log('Project update succeeded:', data)
+
+      const { error: removeMembersError } = await supabase
+        .from('project_members')
+        .delete()
+        .neq('user_id', authData.user.id)
+        .eq('project_id', selected.id)
+
+      if (removeMembersError) {
+        console.error('Supabase project member cleanup failed:', removeMembersError)
+        setError(`Project updated, but team assignments could not be removed: ${removeMembersError.message}`)
+      } else if (editForm.memberIds.length) {
+        const membersPayload = editForm.memberIds.map((id) => ({
+          project_id: selected.id,
+          user_id: id,
+          role: 'Member',
+        }))
+        const { error: addMembersError } = await supabase
+          .from('project_members')
+          .insert(membersPayload)
+        if (addMembersError) {
+          console.error('Supabase project member insert failed:', addMembersError)
+          setError(`Project updated, but team assignments could not be saved: ${addMembersError.message}`)
+        }
+      }
+
+      setSelected(data)
+      await loadProjects()
+      setShowMenu(false)
+      setShowEdit(false)
+      console.log('Edit modal closed after successful project update')
+    } catch (updateException) {
+      console.error('Unexpected project update error:', updateException)
+      setError(updateException?.message || 'Could not update the project.')
+    } finally {
+      setSavingProject(false)
     }
-    await supabase
-      .from('project_members')
-      .delete()
-      .eq('project_id', selected.id)
-      .neq('user_id', session.user.id)
-    if (editForm.memberIds.length) {
-      await supabase.from('project_members').insert(
-        editForm.memberIds.map((id) => ({ project_id: selected.id, user_id: id, role: 'Member' })),
-      )
-    }
-    setSelected(data)
-    await loadProjects()
-    setShowEdit(false)
   }
 
   const deleteProject = async () => {
@@ -795,7 +854,9 @@ function ProjectsPage({ session }) {
               </div>
               <fieldset><legend className="mb-2 text-sm font-medium">Assigned team members</legend><div className="max-h-32 space-y-2 overflow-y-auto rounded-xl border border-[#e7e9ef] p-3">{profiles.filter((profile) => profile.id !== session.user.id).map((profile) => <label key={profile.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editForm.memberIds.includes(profile.id)} onChange={(event) => setEditForm({ ...editForm, memberIds: event.target.checked ? [...editForm.memberIds, profile.id] : editForm.memberIds.filter((id) => id !== profile.id) })} /><span>{profile.full_name || profile.email}</span></label>)}</div></fieldset>
             </div>
-            <button type="submit" className="mt-6 h-11 w-full rounded-xl bg-[#7065df] text-sm font-semibold text-white">Save changes</button>
+            <button type="submit" disabled={savingProject} className="mt-6 h-11 w-full rounded-xl bg-[#7065df] text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60">
+              {savingProject ? 'Saving...' : 'Save changes'}
+            </button>
           </form>
         </div>
       )}
@@ -1227,6 +1288,8 @@ function ChatPage({ session }) {
   const [profiles, setProfiles] = useState([])
   const [text, setText] = useState('')
   const [error, setError] = useState('')
+  const [editingMessageId, setEditingMessageId] = useState(null)
+  const [editingText, setEditingText] = useState('')
 
   useEffect(() => {
     const load = async () => {
@@ -1258,6 +1321,18 @@ function ChatPage({ session }) {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `project_id=eq.${projectId}` }, (payload) => {
         setMessages((current) => current.some((message) => message.id === payload.new.id) ? current : [...current, payload.new])
       })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages', filter: `project_id=eq.${projectId}` }, (payload) => {
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === payload.new.id ? payload.new : message,
+          ),
+        )
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'messages', filter: `project_id=eq.${projectId}` }, (payload) => {
+        setMessages((current) =>
+          current.filter((message) => message.id !== payload.old.id),
+        )
+      })
       .subscribe()
     return () => supabase.removeChannel(channel)
   }, [projectId])
@@ -1273,6 +1348,71 @@ function ChatPage({ session }) {
     })
     if (sendError) setError(sendError.message)
     else setText('')
+  }
+
+  const startEditing = (message) => {
+    setEditingMessageId(message.id)
+    setEditingText(message.content)
+  }
+
+  const cancelEditing = () => {
+    setEditingMessageId(null)
+    setEditingText('')
+  }
+
+  const saveEditedMessage = async (messageId) => {
+    const content = editingText.trim()
+    if (!content) {
+      setError('A message cannot be empty.')
+      return
+    }
+
+    setError('')
+    const updatedAt = new Date().toISOString()
+    const { data, error: updateError } = await supabase
+      .from('messages')
+      .update({
+        content,
+        updated_at: updatedAt,
+      })
+      .eq('id', messageId)
+      .eq('sender_id', session.user.id)
+      .select('*')
+      .single()
+
+    if (updateError) {
+      console.error('Failed to edit message:', updateError)
+      setError(updateError.message)
+      return
+    }
+
+    setMessages((current) =>
+      current.map((message) =>
+        message.id === messageId ? data : message,
+      ),
+    )
+    cancelEditing()
+  }
+
+  const deleteMessage = async (message) => {
+    if (!window.confirm('Delete this message?')) return
+
+    setError('')
+    const { error: deleteError } = await supabase
+      .from('messages')
+      .delete()
+      .eq('id', message.id)
+      .eq('sender_id', session.user.id)
+
+    if (deleteError) {
+      console.error('Failed to delete message:', deleteError)
+      setError(deleteError.message)
+      return
+    }
+
+    setMessages((current) =>
+      current.filter((item) => item.id !== message.id),
+    )
   }
 
   const profileMap = new Map(profiles.map((profile) => [profile.id, profile]))
@@ -1294,11 +1434,41 @@ function ChatPage({ session }) {
             const name = profile?.full_name || profile?.email || 'Project member'
             const ownMessage = message.sender_id === session.user.id
             return (
-              <div key={message.id} className={`flex gap-3 ${ownMessage ? 'flex-row-reverse' : ''}`}>
+              <div key={message.id} className={`group flex gap-3 ${ownMessage ? 'flex-row-reverse' : ''}`}>
                 <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#dfe4fb] text-[11px] font-bold text-[#5d65a9]">{name.slice(0, 2).toUpperCase()}</div>
                 <div className={`max-w-[75%] ${ownMessage ? 'text-right' : ''}`}>
                   <div className="mb-1 flex items-center gap-2 text-[11px] text-[#969baa]"><span className="font-semibold text-[#626879]">{ownMessage ? 'You' : name}</span><span>{new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>
-                  <p className={`inline-block rounded-2xl px-4 py-3 text-left text-sm leading-5 ${ownMessage ? 'rounded-tr-md bg-[#7065df] text-white' : 'rounded-tl-md bg-[#f3f4f8] text-[#454b5a]'}`}>{message.content}</p>
+                  {editingMessageId === message.id ? (
+                    <div className="min-w-[260px] rounded-2xl bg-[#f3f4f8] p-3 text-left">
+                      <input
+                        autoFocus
+                        value={editingText}
+                        onChange={(event) => setEditingText(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') cancelEditing()
+                          if (event.key === 'Enter') saveEditedMessage(message.id)
+                        }}
+                        className="h-10 w-full rounded-xl border border-[#dfe2e9] bg-white px-3 text-sm outline-none focus:border-[#8175e8]"
+                      />
+                      <div className="mt-2 flex justify-end gap-2">
+                        <button type="button" onClick={cancelEditing} className="h-8 rounded-lg px-3 text-xs font-semibold text-[#73798a] hover:bg-white">Cancel</button>
+                        <button type="button" onClick={() => saveEditedMessage(message.id)} className="h-8 rounded-lg bg-[#7065df] px-3 text-xs font-semibold text-white">Save</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className={`inline-flex items-end gap-2 ${ownMessage ? 'flex-row-reverse' : ''}`}>
+                      <p className={`inline-block rounded-2xl px-4 py-3 text-left text-sm leading-5 ${ownMessage ? 'rounded-tr-md bg-[#7065df] text-white' : 'rounded-tl-md bg-[#f3f4f8] text-[#454b5a]'}`}>
+                        {message.content}
+                        {message.updated_at && <span className={`ml-2 text-[10px] ${ownMessage ? 'text-white/70' : 'text-[#969baa]'}`}>(edited)</span>}
+                      </p>
+                      {ownMessage && (
+                        <div className="mb-2 flex shrink-0 gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                          <button type="button" onClick={() => startEditing(message)} aria-label="Edit message" className="grid h-7 w-7 place-items-center rounded-lg text-[#969baa] hover:bg-[#f3f4f8] hover:text-[#7065df]"><Edit3 size={13} /></button>
+                          <button type="button" onClick={() => deleteMessage(message)} aria-label="Delete message" className="grid h-7 w-7 place-items-center rounded-lg text-[#969baa] hover:bg-red-50 hover:text-red-600"><Trash2 size={13} /></button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             )
@@ -1317,6 +1487,7 @@ function ChatPage({ session }) {
 function NotificationsPage({ session, onUnreadChange }) {
   const [notifications, setNotifications] = useState([])
   const [error, setError] = useState('')
+  const [markingAllRead, setMarkingAllRead] = useState(false)
 
   const loadNotifications = async () => {
     const { data, error: loadError } = await supabase
@@ -1341,24 +1512,94 @@ function NotificationsPage({ session, onUnreadChange }) {
 
   const markAsRead = async (notification) => {
     if (notification.read) return
-    const { error: updateError } = await supabase.from('notifications').update({ read: true }).eq('id', notification.id)
-    if (updateError) setError(updateError.message)
-  }
+    setError('')
 
-  const markAllRead = async () => {
+    setNotifications((current) =>
+      current.map((item) =>
+        item.id === notification.id ? { ...item, read: true } : item,
+      ),
+    )
+    onUnreadChange((current) => Math.max(0, current - 1))
+
     const { error: updateError } = await supabase
       .from('notifications')
       .update({ read: true })
+      .eq('id', notification.id)
       .eq('user_id', session.user.id)
-      .eq('read', false)
-    if (updateError) setError(updateError.message)
+      .select('id')
+
+    if (updateError) {
+      console.error('Failed to mark notification as read:', updateError)
+      setError(updateError.message)
+      setNotifications((current) =>
+        current.map((item) =>
+          item.id === notification.id ? { ...item, read: false } : item,
+        ),
+      )
+      onUnreadChange((current) => current + 1)
+    }
+  }
+
+  const markAllRead = async () => {
+    setError('')
+    setMarkingAllRead(true)
+
+    const previousNotifications = notifications
+    setNotifications((current) =>
+      current.map((notification) => ({ ...notification, read: true })),
+    )
+    onUnreadChange(0)
+
+    try {
+      const { data: authData, error: authError } = await supabase.auth.getUser()
+      if (authError || !authData?.user) {
+        console.error('Failed to authenticate before marking notifications as read:', authError)
+        throw authError || new Error('You must be signed in.')
+      }
+
+      console.log('Marking notifications as read for user:', authData.user.id)
+
+      const { data, error: updateError } = await supabase
+        .from('notifications')
+        .update({ read: true })
+        .eq('user_id', authData.user.id)
+        .eq('read', false)
+        .select('id')
+
+      if (updateError) {
+        console.error('Failed to mark all notifications as read:', updateError)
+        throw updateError
+      }
+
+      console.log('Notifications marked as read:', data)
+      setNotifications((current) =>
+        current.map((notification) => ({ ...notification, read: true })),
+      )
+      onUnreadChange(0)
+    } catch (updateException) {
+      console.error('Unexpected mark-all-as-read error:', updateException)
+      setNotifications(previousNotifications)
+      onUnreadChange(
+        previousNotifications.filter((notification) => !notification.read).length,
+      )
+      setError(updateException?.message || 'Could not mark notifications as read.')
+    } finally {
+      setMarkingAllRead(false)
+    }
   }
 
   return (
     <div className="p-4 sm:p-7 lg:p-8">
       <div className="mb-6 flex items-center justify-between">
         <div><p className="text-sm text-[#969baa]">Workspace / Notifications</p><h1 className="mt-1 text-[28px] font-semibold tracking-tight text-[#202637]">Notifications</h1></div>
-        <button type="button" onClick={markAllRead} className="h-10 rounded-xl border border-[#e1e4eb] bg-white px-4 text-sm font-semibold text-[#626879]">Mark all as read</button>
+        <button
+          type="button"
+          onClick={markAllRead}
+          disabled={markingAllRead}
+          className="h-10 rounded-xl border border-[#e1e4eb] bg-white px-4 text-sm font-semibold text-[#626879] disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {markingAllRead ? 'Marking read...' : 'Mark all as read'}
+        </button>
       </div>
       {error && <p className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       <section className="overflow-hidden rounded-2xl border border-[#eceef3] bg-white">
@@ -1555,6 +1796,17 @@ function SettingsPage({ session }) {
 function AppLayout({ session }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
+  const [notificationMenuOpen, setNotificationMenuOpen] = useState(false)
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const [recentNotifications, setRecentNotifications] = useState([])
+  const [headerProfile, setHeaderProfile] = useState({
+    full_name: session?.user?.user_metadata?.full_name || '',
+    email: session?.user?.email || '',
+    avatar_url: session?.user?.user_metadata?.avatar_url || '',
+  })
+  const [avatarUploading, setAvatarUploading] = useState(false)
+  const [headerError, setHeaderError] = useState('')
+  const navigate = useNavigate()
 
   useEffect(() => {
     if (!sidebarOpen) return undefined
@@ -1567,12 +1819,24 @@ function AppLayout({ session }) {
 
   useEffect(() => {
     const loadUnread = async () => {
-      const { count } = await supabase
+      const { data, error } = await supabase
+        .from('notifications')
+        .select('id,title,message,created_at,read', { count: 'exact' })
+        .eq('user_id', session.user.id)
+        .order('created_at', { ascending: false })
+        .limit(5)
+      if (error) {
+        console.error('Failed to load header notifications:', error)
+        setHeaderError(error.message)
+        return
+      }
+      setRecentNotifications(data || [])
+      const unreadCountResult = await supabase
         .from('notifications')
         .select('id', { count: 'exact', head: true })
         .eq('user_id', session.user.id)
         .eq('read', false)
-      setUnreadCount(count || 0)
+      setUnreadCount(unreadCountResult.count || 0)
     }
     loadUnread()
     const channel = supabase.channel(`sidebar-notifications-${session.user.id}`)
@@ -1580,6 +1844,95 @@ function AppLayout({ session }) {
       .subscribe()
     return () => supabase.removeChannel(channel)
   }, [session.user.id])
+
+  useEffect(() => {
+    const loadProfile = async () => {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('full_name,email,avatar_url')
+        .eq('id', session.user.id)
+        .single()
+      if (error) {
+        console.error('Failed to load header profile:', error)
+        setHeaderError(error.message)
+        return
+      }
+      if (data) setHeaderProfile(data)
+    }
+    loadProfile()
+  }, [session.user.id])
+
+  useEffect(() => {
+    const closeMenus = (event) => {
+      if (!event.target.closest('[data-header-menu]')) {
+        setNotificationMenuOpen(false)
+        setProfileMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', closeMenus)
+    return () => document.removeEventListener('mousedown', closeMenus)
+  }, [])
+
+  const initials = (headerProfile.full_name || headerProfile.email || 'User')
+    .split(/[\s@]+/)
+    .filter(Boolean)
+    .map((part) => part[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase()
+
+  const uploadAvatar = async (event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+
+    setAvatarUploading(true)
+    setHeaderError('')
+
+    try {
+      if (!file.type.startsWith('image/')) throw new Error('Please select an image file.')
+
+      const extension = file.name.split('.').pop()?.toLowerCase() || 'jpg'
+      const path = `${session.user.id}/${Date.now()}.${extension}`
+      const { error: uploadError } = await supabase.storage
+        .from('avatars')
+        .upload(path, file, { cacheControl: '3600', upsert: true })
+      if (uploadError) throw uploadError
+
+      const { data: publicData } = supabase.storage
+        .from('avatars')
+        .getPublicUrl(path)
+      const avatarUrl = publicData.publicUrl
+
+      const { error: updateError } = await supabase
+        .from('profiles')
+        .update({ avatar_url: avatarUrl })
+        .eq('id', session.user.id)
+      if (updateError) throw updateError
+
+      await supabase.auth.updateUser({
+        data: { avatar_url: avatarUrl },
+      })
+
+      setHeaderProfile((current) => ({ ...current, avatar_url: avatarUrl }))
+      console.log('Profile avatar uploaded:', avatarUrl)
+    } catch (uploadException) {
+      console.error('Failed to upload profile avatar:', uploadException)
+      setHeaderError(uploadException?.message || 'Could not upload profile photo.')
+    } finally {
+      setAvatarUploading(false)
+      event.target.value = ''
+    }
+  }
+
+  const signOut = async () => {
+    const { error } = await supabase.auth.signOut()
+    if (error) {
+      console.error('Failed to sign out:', error)
+      setHeaderError(error.message)
+      return
+    }
+    navigate('/auth', { replace: true })
+  }
 
   return (
     <div className="min-h-screen bg-[#f7f8fb]">
@@ -1603,17 +1956,81 @@ function AppLayout({ session }) {
             />
           </div>
           <div className="ml-auto flex items-center gap-2">
-            <button type="button" aria-label="Notifications" className="relative grid h-10 w-10 place-items-center rounded-xl text-[#747a8a] hover:bg-[#f5f6f9]">
-              <Bell size={18} />
-              <span className="absolute right-[9px] top-[8px] h-2 w-2 rounded-full border-2 border-white bg-[#7065df]" />
-            </button>
-            <div className="grid h-10 w-10 place-items-center rounded-full bg-[#dfe4fb] text-xs font-bold text-[#5d65a9]">
-              {(session?.user?.user_metadata?.full_name || 'Alex Morgan')
-                .split(' ')
-                .map((word) => word[0])
-                .join('')
-                .slice(0, 2)
-                .toUpperCase()}
+            {headerError && <span className="hidden max-w-48 truncate text-xs text-red-600 sm:block" title={headerError}>{headerError}</span>}
+            <div className="relative" data-header-menu>
+              <button
+                type="button"
+                aria-label="Notifications"
+                aria-expanded={notificationMenuOpen}
+                onClick={() => {
+                  setNotificationMenuOpen((current) => !current)
+                  setProfileMenuOpen(false)
+                }}
+                className="relative grid h-10 w-10 place-items-center rounded-xl text-[#747a8a] hover:bg-[#f5f6f9]"
+              >
+                <Bell size={18} />
+                {unreadCount > 0 && (
+                  <span className="absolute right-[8px] top-[7px] h-2.5 w-2.5 rounded-full border-2 border-white bg-[#7065df]" />
+                )}
+              </button>
+              {notificationMenuOpen && (
+                <div className="absolute right-0 top-12 z-50 w-[340px] overflow-hidden rounded-2xl border border-[#e7e9ef] bg-white shadow-[0_16px_40px_rgba(36,42,66,.16)]">
+                  <div className="flex items-center justify-between border-b border-[#edf0f4] px-4 py-3">
+                    <p className="text-sm font-semibold text-[#303645]">Notifications</p>
+                    {unreadCount > 0 && <span className="rounded-full bg-[#f0effc] px-2 py-1 text-[10px] font-semibold text-[#6257cd]">{unreadCount} unread</span>}
+                  </div>
+                  <div className="max-h-72 overflow-y-auto">
+                    {recentNotifications.map((notification) => (
+                      <button
+                        type="button"
+                        key={notification.id}
+                        onClick={() => {
+                          setNotificationMenuOpen(false)
+                          navigate('/notifications')
+                        }}
+                        className={`flex w-full gap-3 border-b border-[#f0f1f5] px-4 py-3 text-left last:border-b-0 ${notification.read ? 'bg-white' : 'bg-[#fafaff]'}`}
+                      >
+                        <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${notification.read ? 'bg-[#dfe2e9]' : 'bg-[#7065df]'}`} />
+                        <div className="min-w-0"><p className="truncate text-sm font-semibold text-[#303645]">{notification.title}</p><p className="mt-1 line-clamp-2 text-xs leading-5 text-[#7d8494]">{notification.message}</p></div>
+                      </button>
+                    ))}
+                    {recentNotifications.length === 0 && <p className="px-4 py-8 text-center text-sm text-[#969baa]">No notifications yet.</p>}
+                  </div>
+                  <button type="button" onClick={() => { setNotificationMenuOpen(false); navigate('/notifications') }} className="h-11 w-full border-t border-[#edf0f4] text-xs font-semibold text-[#7065df] hover:bg-[#fafaff]">View all</button>
+                </div>
+              )}
+            </div>
+
+            <div className="relative" data-header-menu>
+              <button
+                type="button"
+                aria-label="Open profile menu"
+                aria-expanded={profileMenuOpen}
+                onClick={() => {
+                  setProfileMenuOpen((current) => !current)
+                  setNotificationMenuOpen(false)
+                }}
+                className="grid h-10 w-10 overflow-hidden place-items-center rounded-full bg-[#dfe4fb] text-xs font-bold text-[#5d65a9]"
+              >
+                {headerProfile.avatar_url ? (
+                  <img src={headerProfile.avatar_url} alt={headerProfile.full_name || 'Profile'} className="h-full w-full object-cover rounded-full" />
+                ) : initials}
+              </button>
+              {profileMenuOpen && (
+                <div className="absolute right-0 top-12 z-50 w-64 overflow-hidden rounded-2xl border border-[#e7e9ef] bg-white p-2 shadow-[0_16px_40px_rgba(36,42,66,.16)]">
+                  <div className="flex items-center gap-3 px-2 py-3">
+                    <div className="grid h-11 w-11 shrink-0 overflow-hidden place-items-center rounded-full bg-[#dfe4fb] text-xs font-bold text-[#5d65a9]">
+                      {headerProfile.avatar_url ? <img src={headerProfile.avatar_url} alt="" className="h-full w-full object-cover rounded-full" /> : initials}
+                    </div>
+                    <div className="min-w-0"><p className="truncate text-sm font-semibold text-[#303645]">{headerProfile.full_name || 'User'}</p><p className="truncate text-xs text-[#969baa]">{headerProfile.email}</p></div>
+                  </div>
+                  <label className="mx-1 mt-1 flex h-10 cursor-pointer items-center justify-center rounded-xl bg-[#f0effc] px-3 text-xs font-semibold text-[#6257cd] hover:bg-[#eae8fb]">
+                    {avatarUploading ? 'Uploading...' : 'Upload / Change Profile Photo'}
+                    <input type="file" accept="image/*" className="hidden" onChange={uploadAvatar} disabled={avatarUploading} />
+                  </label>
+                  <button type="button" onClick={signOut} className="mt-1 flex h-10 w-full items-center gap-2 rounded-xl px-3 text-sm font-medium text-red-600 hover:bg-red-50"><LogOut size={16} /> Logout / Sign Out</button>
+                </div>
+              )}
             </div>
           </div>
         </header>
