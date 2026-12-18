@@ -33,7 +33,7 @@ A full-stack project management and team collaboration web application built wit
 🚀 Local Setup
 
 1. Clone the repository:
-bash
+2. bash
 git clone https://github.com/aishuramesh07/project-hub 
 cd project-hub
 
@@ -45,5 +45,6 @@ npm install
 VITE_SUPABASE_URL=https://xyneqrawqghxaopbzbse.supabase.co
 VITE_SUPABASE_ANON_KEY=sb_publishable_Hi585sVdKhc287VOBpW_Xg_nT6J1mRm
 
-6. Start the development server:bash
+6. Start the development server:
+7. bash
 npm run dev
