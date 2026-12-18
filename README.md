@@ -2,7 +2,7 @@
 
 A full-stack project management and team collaboration web application built with **React**, **Tailwind CSS**, and **Supabase**.
 
-🔗 **Live Demo:** https://vercel.app
+🔗 **Live Demo:** https://project-hub-teal-nu.vercel.app/auth
 
 ---
 
@@ -31,7 +31,7 @@ A full-stack project management and team collaboration web application built wit
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/aishuramesh07/project-hub.git
+   git clone https://github.com/aishuramesh07/project-hub
    cd project-hub
    ```
 2. Install dependencies:
