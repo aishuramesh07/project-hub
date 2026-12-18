@@ -6,18 +6,27 @@ A full-stack project management and team collaboration web application built wit
 ✨ Key Features
 
 • Authentication & Profile Management: Secure user signup, login, logout, and custom profile photo uploads powered by Supabase Auth and Supabase Storage.
+
 • Role-Based Access Control (RBAC): Supports Admin, Manager, and Member roles with tailored permissions.
+
 • Workspace Dashboard: Real-time KPI summary cards (Total Projects, Active Tasks, Team Members, Completion Rate) and project progress tracking.
+
 • Project Management & Cloud Storage: Create, edit, and delete projects with progress sliders and start/end dates, and upload, download, or delete project files (PDFs, images, documents) via Supabase Storage.
+
 • Task Management & Kanban Board: Create tasks with priorities and deadlines, and move them across To Do, In Progress, and Completed columns with real-time database sync.
+
 • Real-Time Team Chat: Instant project-wise messaging with inline message editing and deletion powered by Supabase Realtime subscriptions.
+
 • Automated Notifications: Live unread badge alerts, interactive notification dropdown previews, one-click "Mark all as read", and automated updates for task assignments and project changes.
+
 • Project Analytics: Visual task completion trends and workload insights using Recharts.
 
 🛠️ Tech Stack
 
 • Frontend: React (Vite), Tailwind CSS, React Router, Lucide Icons, Recharts
+
 • Backend & Database: Supabase (PostgreSQL, Auth, Realtime, Storage)
+
 • Deployment: Vercel
 
 🚀 Local Setup
