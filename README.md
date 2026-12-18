@@ -1,16 +1,49 @@
-# React + Vite
+# ProjectHub — Real-Time Project Management & Team Collaboration Platform
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+A full-stack project management and team collaboration web application built with **React**, **Tailwind CSS**, and **Supabase**.
 
-Currently, two official plugins are available:
+🔗 **Live Demo:** https://vercel.app
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+---
 
-## React Compiler
+## ✨ Key Features
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- **Authentication & Profile Management:** Secure user signup, login, logout, and profile customization powered by Supabase Auth.
+- **Role-Based Access Control (RBAC):** Supports **Admin**, **Manager**, and **Member** roles with tailored permissions.
+- **Workspace Dashboard:** Real-time KPI summary cards (Total Projects, Active Tasks, Team Members, Completion Rate) and project progress tracking.
+- **Project Management & Cloud Storage:** Create, edit, and delete projects with start/end dates, and upload, download, or delete project files (PDFs, images, documents) via Supabase Storage.
+- **Task Management & Kanban Board:** Create tasks with priorities and deadlines, and move them across **To Do**, **In Progress**, and **Completed** columns with real-time database sync.
+- **Real-Time Team Chat:** Instant project-wise messaging powered by Supabase Realtime subscriptions.
+- **Automated Notifications:** Live notifications for task assignments, status updates, and team invites.
+- **Project Analytics:** Visual task completion trends and workload insights using Recharts.
 
-## Expanding the Oxlint configuration
+---
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## 🛠️ Tech Stack
+
+- **Frontend:** React (Vite), Tailwind CSS, React Router, Lucide Icons, Recharts
+- **Backend & Database:** Supabase (PostgreSQL, Auth, Realtime, Storage)
+- **Deployment:** Vercel
+
+---
+
+## 🚀 Local Setup
+
+1. Clone the repository:
+   ```bash
+   git clone https://github.com
+   cd project-hub
+   ```
+2. Install dependencies:
+   ```bash
+   npm install
+   ```
+3. Create a `.env` file in the root directory and add your Supabase credentials:
+   ```env
+   VITE_SUPABASE_URL=your_supabase_project_url
+   VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
+   ```
+4. Start the development server:
+   ```bash
+   npm run dev
+   ```
