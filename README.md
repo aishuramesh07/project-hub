@@ -32,12 +32,12 @@ A full-stack project management and team collaboration web application built wit
 
 🚀 Local Setup
 
-1. Clone the repository:bash
+1. Clone the repository: bash
 git clone https://github.com/aishuramesh07/project-hub 
 cd project-hub
 
 
-2. Install dependencies:bash
+2. Install dependencies: bash
 npm install
 
 
@@ -46,5 +46,5 @@ VITE_SUPABASE_URL=https://xyneqrawqghxaopbzbse.supabase.co
 VITE_SUPABASE_ANON_KEY=sb_publishable_Hi585sVdKhc287VOBpW_Xg_nT6J1mRm
 
 
-4. Start the development server:bash
+4. Start the development server: bash
 npm run dev
