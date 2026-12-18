@@ -31,7 +31,7 @@ A full-stack project management and team collaboration web application built wit
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com
+   git clone https://github.com/aishuramesh07/project-hub.git
    cd project-hub
    ```
 2. Install dependencies:
@@ -47,3 +47,4 @@ A full-stack project management and team collaboration web application built wit
    ```bash
    npm run dev
    ```
+
