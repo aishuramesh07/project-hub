@@ -1,6 +1,7 @@
 ProjectHub — Real-Time Project Management & Team Collaboration Platform
 
 A full-stack project management and team collaboration web application built with React, Tailwind CSS, and Supabase.
+
 🔗 Live Demo: https://project-hub-teal-nu.vercel.app/auth
 
 ✨ Key Features
