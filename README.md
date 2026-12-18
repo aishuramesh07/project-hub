@@ -32,7 +32,7 @@ A full-stack project management and team collaboration web application built wit
 🚀 Local Setup
 
 1. Clone the repository:
-2. bash
+bash
 git clone https://github.com/aishuramesh07/project-hub
 cd project-hub
 
