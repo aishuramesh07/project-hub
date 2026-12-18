@@ -25,14 +25,13 @@ A full-stack project management and team collaboration web application built wit
 1. Clone the repository:bash
 git clone https://github.com/aishuramesh07/project-hub
 cd project-hub
-Use code with caution.
+
 2. Install dependencies:bash
 npm install
-Use code with caution.
+
 3. Create a .env file in the root directory and add your Supabase credentials:env
-VITE_SUPABASE_URL=your_supabase_project_url
-VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
-Use code with caution.
+VITE_SUPABASE_URL=https://xyneqrawqghxaopbzbse.supabase.co
+VITE_SUPABASE_ANON_KEY=sb_publishable_Hi585sVdKhc287VOBpW_Xg_nT6J1mRm
+
 4. Start the development server:bash
 npm run dev
-Use code with caution.
